@@ -1,14 +1,19 @@
 const { ImapFlow } = require("imapflow");
 const { simpleParser } = require("mailparser");
 
-const fetchNewEmails = async () => {
-  const client = new ImapFlow({
+const createClient = () => {
+  return new ImapFlow({
     host: process.env.IMAP_HOST,
     port: Number(process.env.IMAP_PORT),
     secure: true,
     auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASSWORD },
     logger: false,
   });
+};
+
+const fetchNewEmails = async () => {
+  const client = createClient();
+
   const emails = [];
 
   await client.connect();
@@ -44,6 +49,26 @@ const fetchNewEmails = async () => {
   return emails;
 };
 
+const markAsSeen = async (uids) => {
+  if (uids.length === 0) return;
+
+  const client = createClient();
+
+  await client.connect();
+
+  try {
+    const lock = await client.getMailboxLock(process.env.IMAP_MAILBOX);
+    try {
+      await client.messageFlagsAdd(uids, ["\\Seen"], { uid: true });
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout();
+  }
+};
+
 module.exports = {
   fetchNewEmails,
+  markAsSeen,
 };
