@@ -4,7 +4,7 @@ const { computeSla } = require("./sla-service.js");
 const ErrorResponse = require("../utils/ErrorResponse.js");
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"];
-
+const SOURCES = ["EMAIL", "DASHBOARD"];
 const STATUSES = ["NEW", "IN_PROGRESS", "WAITING_FOR_FEEDBACK", "DONE"];
 
 const UPDATABLE_FIELDS = {
@@ -98,7 +98,14 @@ const createTicket = async (data, authorId) => {
     callTypeId,
     contactEmail,
     priority,
+    source = "DASHBOARD",
+    sourceMailbox = null,
+    sourceMessageId = null,
   } = data;
+
+  if (!SOURCES.includes(source)) {
+    throw new ErrorResponse(`Source must be one of ${SOURCES.join(", ")}`, 400);
+  }
 
   const cleanSubject = typeof subject === "string" ? subject.trim() : "";
   if (!cleanSubject) {
@@ -139,14 +146,17 @@ const createTicket = async (data, authorId) => {
 
   const systemUserId = systemUser.rows[0].id;
 
+  const createdById = source === "EMAIL" ? null : authorId;
+  const changedById = source === "EMAIL" ? systemUserId : authorId;
+
   const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
 
     const ticketResult = await client.query(
-      `INSERT INTO ticket (subject, description, "categoryId", "callTypeId", "contactEmail", "createdById", "requesterId", priority, source, "updatedAt") 
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'DASHBOARD', NOW()) 
+      `INSERT INTO ticket (subject, description, "categoryId", "callTypeId", "contactEmail", "createdById", "requesterId", priority, source, "sourceMailbox", "sourceMessageId", "updatedAt") 
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW()) 
         RETURNING ${TICKET_COLUMNS}`,
       [
         cleanSubject,
@@ -154,9 +164,12 @@ const createTicket = async (data, authorId) => {
         categoryId,
         callTypeId,
         cleanEmail,
-        authorId,
+        createdById,
         requesterId,
         priority,
+        source,
+        sourceMailbox,
+        sourceMessageId,
       ],
     );
 
@@ -166,7 +179,7 @@ const createTicket = async (data, authorId) => {
       `INSERT INTO ticket_change ("ticketId", "changedById")
         VALUES ($1, $2)
         RETURNING id`,
-      [ticket.id, authorId],
+      [ticket.id, changedById],
     );
 
     const ticketChange = ticketChangeResult.rows[0];
