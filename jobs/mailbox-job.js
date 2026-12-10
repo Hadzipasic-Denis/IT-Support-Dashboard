@@ -3,6 +3,7 @@ const {
   getEmailDefaults,
   processEmail,
 } = require("../services/email-intake-service");
+const { isAutomatedEmail } = require("../services/email-filter");
 
 const runMailboxJob = async () => {
   const emails = await fetchNewEmails();
@@ -15,6 +16,14 @@ const runMailboxJob = async () => {
   const processedUids = [];
 
   for (const email of emails) {
+    if (isAutomatedEmail(email)) {
+      processedUids.push(email.uid);
+      console.log(
+        `Skipped automated email ${email.uid} from ${email.fromEmail}`,
+      );
+      continue;
+    }
+
     try {
       await processEmail(email, defaults);
       processedUids.push(email.uid);

@@ -37,6 +37,8 @@ const fetchNewEmails = async () => {
           references: parsed.references,
           text: parsed.text,
           html: parsed.html,
+          autoSubmitted: parsed.headers.get("auto-submitted"),
+          precedence: parsed.headers.get("precedence"),
         });
       }
     } finally {
