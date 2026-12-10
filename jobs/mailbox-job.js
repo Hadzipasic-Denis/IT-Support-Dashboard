@@ -19,6 +19,14 @@ const runMailboxJob = async () => {
       await processEmail(email, defaults);
       processedUids.push(email.uid);
     } catch (err) {
+      if (err.code === "23505") {
+        processedUids.push(email.uid);
+        console.log(
+          `Email ${email.uid} was already processed, marking as read`,
+        );
+        continue;
+      }
+
       console.error(
         `Email ${email.uid} from ${email.fromEmail} failed: ${err.message}`,
       );
@@ -26,7 +34,7 @@ const runMailboxJob = async () => {
   }
 
   await markAsSeen(processedUids);
-  
+
   return { fetched: emails.length, processed: processedUids.length };
 };
 
