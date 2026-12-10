@@ -10,6 +10,7 @@ This repository contains the backend API. The project is in active development; 
 - **Database:** PostgreSQL on [Neon](https://neon.tech), queried with `pg` using raw SQL
 - **Schema and migrations:** Prisma 6 (used for the schema only, not for queries)
 - **Auth:** bcrypt password hashing, JWT stored in an httpOnly cookie
+- **Email intake:** IMAP with `imapflow`, emails parsed with `mailparser`
 
 ## Getting started
 
@@ -41,6 +42,11 @@ Copy-Item .env.example .env
 | `PORT`                | Port the API listens on (default `8080`)          |
 | `SEED_ADMIN_EMAIL`    | Email of the admin created by the seed script     |
 | `SEED_ADMIN_PASSWORD` | Password of the admin created by the seed script  |
+| `IMAP_HOST`, `IMAP_PORT` | IMAP server of the support mailbox (Gmail: `imap.gmail.com`, `993`) |
+| `IMAP_USER`           | Address of the support mailbox. Leave empty to disable [email intake](#email-intake). |
+| `IMAP_PASSWORD`       | Password of the mailbox. For Gmail, an app password (requires 2-step verification). |
+| `IMAP_MAILBOX`        | Folder to read, usually `INBOX`                   |
+| `MAIL_POLL_SECONDS`   | How often the mailbox is checked (default `60`, minimum `30`) |
 
 ### Seed the database
 
@@ -220,6 +226,7 @@ Comments are the conversation on a ticket. `addComment` takes `{ "body": "...", 
 - Agents and admins can mark a comment as internal. For requesters, `isInternal` is always `false`.
 - `getComments` returns the comments oldest first. Requesters do not see internal comments.
 - Each comment has an `authorName`: the user's name, or the sender's email for comments from people without an account.
+- Email replies to a ticket are added as comments automatically, see [Email intake](#email-intake).
 
 #### SLA clock
 
@@ -310,14 +317,27 @@ Errors go through a central error handler and are returned with an HTTP status c
 | `409`  | Already exists, for example a duplicate email or category name |
 | `500`  | Unexpected server error                                        |
 
+## Email intake
+
+While the server runs, it checks the support mailbox every `MAIL_POLL_SECONDS` and turns each unread email into a ticket or a comment. To process the mailbox once without starting the server, run `node scripts/run-mailbox.js`.
+
+- **New email:** creates a ticket with source `EMAIL`, the sender as `contactEmail`, and the category and call type "Unsorted" for an agent to sort. The System user is the author of the creation in the history.
+- **Reply:** if the email's `In-Reply-To` or `References` header matches the message id of a ticket or one of its comments, the email is added to that ticket as a public comment instead. The sender's address is stored as the author, linked to a user account if one matches.
+- **Duplicates:** the message id is unique, so an email that was already processed is not imported twice.
+- **Automated emails:** auto-replies, bulk mail and `no-reply` senders are skipped, which also prevents mail loops.
+- Emails are marked as read only after they were processed or skipped. An email that fails stays unread and is retried on the next run.
+- Only the plain-text body is stored, so no HTML from emails reaches the database.
+
+Known limitations: replies include the quoted previous message, and the dashboard does not send emails yet.
+
 ## Design decisions
 
 - **Soft delete:** users and lookup entries (locations, categories, call types) are deactivated with `isActive` instead of being deleted, because tickets and their history reference them.
 - **Audit log:** every ticket change is stored as a save action (`ticket_change`) with one row per changed field (`ticket_change_item`). Values are stored as text so one pair of columns can hold any field; ids are resolved to names when the history is read.
 - **Pausable SLA clock:** SLA time only runs while a ticket is `IN_PROGRESS`. The limit comes from the ticket's category (default 120 hours). The server calculates the SLA state, and the frontend only displays it.
 - **Category routing:** each category can have a default assignee for new tickets. Automatic changes like this are authored by a seeded System user, so the history always shows who or what made a change.
-- **Service layer:** ticket logic lives in `services/ticket-service.js`, separate from the HTTP controllers, so dashboard requests and the later mailbox ingestion share the same rules.
-- **Email intake:** tickets are created from a support mailbox; the message id prevents duplicates and allows reply threading.
+- **Service layer:** ticket logic lives in `services/ticket-service.js`, separate from the HTTP controllers, so dashboard requests and the mailbox job share the same rules.
+- **Email intake:** tickets are created from a support mailbox; the message id prevents duplicates and allows reply threading. Reading the mailbox (`mailbox-service`), turning an email into a ticket (`email-intake-service`) and running both on a timer (`jobs/mailbox-job.js`) are kept separate.
 
 ## Project structure
 
@@ -325,11 +345,12 @@ Errors go through a central error handler and are returned with an HTTP status c
 index.js              # app setup: middleware, routers, error handler
 db.js                 # PostgreSQL connection pool
 controllers/          # request handlers (auth, user, location, category, call type, ticket)
-services/             # business logic shared across entry points (ticket service, SLA clock)
+services/             # business logic shared across entry points (tickets, SLA clock, mailbox, email intake)
+jobs/                 # background jobs (mailbox polling)
 routes/               # Express routers
 middlewares/          # authenticate, authorize, central error handler
 utils/                # asyncWrapper, ErrorResponse, shared constants
-scripts/seed.js       # seeds the System user, admin and lookup data
+scripts/              # seed script and manual mailbox runs
 tests/                # unit tests, run with npm test
 ```
 
@@ -351,7 +372,7 @@ tests/                # unit tests, run with npm test
 - [x] SLA state in every ticket response
 - [x] Assignees: shown on tickets, added and removed with history
 - [x] Ticket comments: public and internal
-- [ ] Mailbox ingestion and reply threading
-- [ ] Tests (SLA clock and SLA state unit tests done)
+- [x] Mailbox ingestion and reply threading
+- [ ] Tests (SLA clock, SLA state and email filter unit tests done)
 - [ ] Frontend (React + Vite) wired to the API
 - [ ] Deployment
