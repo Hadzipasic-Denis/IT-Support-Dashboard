@@ -1,5 +1,9 @@
 const pool = require("../db");
-const { createTicket } = require("./ticket-service");
+const {
+  createTicket,
+  findTicketByMessageIds,
+  addEmailComment,
+} = require("./ticket-service");
 
 const {
   EMAIL_DEFAULT_CALL_TYPE,
@@ -32,6 +36,22 @@ const getEmailDefaults = async () => {
 const processEmail = async (email, defaults) => {
   if (!email.fromEmail) {
     throw new Error("Email has no sender address");
+  }
+
+  const references = Array.isArray(email.references)
+    ? email.references
+    : [email.references];
+
+  const messageIds = [email.inReplyTo, ...references].filter(Boolean);
+
+  const ticketId = await findTicketByMessageIds(messageIds);
+
+  if (ticketId) {
+    return addEmailComment(ticketId, {
+      body: email.text?.trim() || "(no content)",
+      authorEmail: email.fromEmail,
+      sourceMessageId: email.messageId,
+    });
   }
 
   const subject = email.subject?.trim() || "(no subject)";

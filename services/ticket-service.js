@@ -629,6 +629,42 @@ const getComments = async (ticketId, user) => {
   return comments.rows;
 };
 
+const findTicketByMessageIds = async (messageIds) => {
+  if (messageIds.length === 0) return null;
+
+  const result = await pool.query(
+    `SELECT id AS "ticketId" FROM ticket WHERE "sourceMessageId" = ANY($1)
+    UNION
+    SELECT "ticketId" FROM ticket_comment WHERE "sourceMessageId" = ANY($1)
+    LIMIT 1`,
+    [messageIds],
+  );
+
+  return result.rows[0]?.ticketId ?? null;
+};
+
+const addEmailComment = async (ticketId, data) => {
+  const { body, authorEmail, sourceMessageId } = data;
+
+  const cleanEmail = authorEmail.trim().toLowerCase();
+
+  const author = await pool.query(
+    `SELECT id FROM app_user WHERE email = $1 AND "isActive" = true`,
+    [cleanEmail],
+  );
+
+  const authorId = author.rows[0]?.id ?? null;
+
+  const comment = await pool.query(
+    `INSERT INTO ticket_comment ("ticketId", "authorId", "authorEmail", body, "isInternal", "sourceMessageId")
+    VALUES ($1, $2, $3, $4, false, $5)
+    RETURNING id, "ticketId", "authorId", "authorEmail", body, "isInternal", "createdAt"`,
+    [ticketId, authorId, cleanEmail, body, sourceMessageId],
+  );
+
+  return comment.rows[0];
+};
+
 module.exports = {
   createTicket,
   updateTicket,
@@ -639,4 +675,6 @@ module.exports = {
   removeAssignee,
   addComment,
   getComments,
+  findTicketByMessageIds,
+  addEmailComment,
 };
