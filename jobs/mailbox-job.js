@@ -47,4 +47,37 @@ const runMailboxJob = async () => {
   return { fetched: emails.length, processed: processedUids.length };
 };
 
-module.exports = { runMailboxJob };
+let isRunning = false;
+
+const startMailboxPolling = () => {
+  if (!process.env.IMAP_USER) {
+    console.log("Mailbox polling disabled: IMAP_USER is not set");
+    return;
+  }
+
+  const tick = async () => {
+    if (isRunning) return;
+    isRunning = true;
+
+    try {
+      const result = await runMailboxJob();
+
+      if (result.processed > 0) {
+        console.log(
+          `Mailbox: ${result.processed} of ${result.fetched} emails processed`,
+        );
+      }
+    } catch (err) {
+      console.error("Mailbox job failed:", err.message);
+    } finally {
+      isRunning = false;
+    }
+  };
+  const seconds = Math.max(Number(process.env.MAIL_POLL_SECONDS) || 60, 30);
+
+  console.log(`Mailbox polling every ${seconds} seconds`);
+  tick();
+  setInterval(tick, seconds * 1000);
+};
+
+module.exports = { runMailboxJob, startMailboxPolling };
