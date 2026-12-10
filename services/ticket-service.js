@@ -598,9 +598,7 @@ const addComment = async (ticketId, data, user) => {
 
   const isInternal = isStaff && data.isInternal === true;
 
-  const client = await pool.connect();
-
-  const comment = await client.query(
+  const comment = await pool.query(
     `
       INSERT INTO ticket_comment ("ticketId", "authorId", body, "isInternal")
       VALUES ($1, $2, $3, $4)
